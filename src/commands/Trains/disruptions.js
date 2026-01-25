@@ -15,6 +15,7 @@ module.exports = {
 
     error: false,
     execute: async ({ interaction, client }) => {
+        // Creating function to convert large text into chunks.
         function textSplit(text, maxLength = 1024) {
             const chunks = [];
             let current = text;
@@ -38,7 +39,7 @@ module.exports = {
             });
             const statusData = await statusRes.json();
 
-
+            
             const disruptedLines = statusData.filter(line =>
                 line.lineStatuses.some(status => status.statusSeverity !== 10)
             );
@@ -52,7 +53,7 @@ module.exports = {
             const majorAlerts = disruptedLines.length
                 ? disruptedLines.map(line => {
                     const reason = line.lineStatuses.find(s => s.statusSeverity !== 10 && s.reason)?.reason || 'No detailed reason.';
-                    return `${line.name}: ${reason}`;
+                    return `${reason}`;
                 }).join('\n\n')
                 : '✅ No major alerts at this time.';
 
