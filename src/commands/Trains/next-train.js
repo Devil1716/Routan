@@ -1,5 +1,51 @@
 const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, StringSelectMenuBuilder } = require('discord.js');
 
+const RAIL_MODES = new Set(['tube', 'dlr', 'overground', 'elizabeth-line', 'national-rail']);
+
+/**
+ * TfL Search often returns interchange hubs (e.g. HUBWEH "West Ham") that have
+ * no useful Arrivals payload. Expand hubs into their rail/metro children so the
+ * dropdown shows names like "West Ham Underground Station".
+ */
+async function expandStationMatches(matches) {
+    const expanded = [];
+    const seen = new Set();
+
+    for (const match of matches.slice(0, 10)) {
+        if (String(match.id).startsWith('HUB')) {
+            try {
+                const stopRes = await fetch(
+                    `https://api.tfl.gov.uk/StopPoint/${match.id}?app_key=${process.env.tflapi}`
+                );
+                const stopData = await stopRes.json();
+                const children = (stopData.children || []).filter((child) =>
+                    (child.modes || []).some((mode) => RAIL_MODES.has(mode))
+                );
+
+                if (children.length > 0) {
+                    for (const child of children) {
+                        if (seen.has(child.id)) continue;
+                        seen.add(child.id);
+                        expanded.push({
+                            id: child.id,
+                            name: child.commonName || child.name || match.name,
+                        });
+                    }
+                    continue;
+                }
+            } catch (err) {
+                console.error(`Failed to expand hub ${match.id}:`, err);
+            }
+        }
+
+        if (seen.has(match.id)) continue;
+        seen.add(match.id);
+        expanded.push({ id: match.id, name: match.name });
+    }
+
+    return expanded;
+}
+
 module.exports = {
     name: 'nexttrain',
     description: 'Shows the next 6 trains arriving at a specified station.',
@@ -33,13 +79,21 @@ module.exports = {
             });
         }
 
-        if (searchData.matches.length === 1) {
-            return trainEmbed(interaction, searchData.matches[0].id, searchData.matches[0].name, true);
+        const stations = await expandStationMatches(searchData.matches);
+
+        if (stations.length === 0) {
+            return interaction.editReply({
+                content: `❌ Could not find the station **${stationQuery}**. Please check the spelling and try again.`
+            });
         }
 
-        const options = searchData.matches.slice(0, 25).map(match => ({
-            label: match.name,
-            value: match.id
+        if (stations.length === 1) {
+            return trainEmbed(interaction, stations[0].id, stations[0].name, true);
+        }
+
+        const options = stations.slice(0, 25).map(station => ({
+            label: station.name.slice(0, 100),
+            value: station.id
         }));
 
         const selectMenu = new StringSelectMenuBuilder()
